@@ -50,6 +50,21 @@ def create_session(request: CreateSessionRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+class RollbackRequest(BaseModel):
+    turn_index: int
+
+@app.get("/v1/sessions/{session_id}/history")
+def get_history(session_id: str):
+    return orchestrator.get_history()
+
+@app.post("/v1/sessions/{session_id}/rollback")
+def rollback_session(session_id: str, request: RollbackRequest):
+    try:
+        response = orchestrator.rollback(request.turn_index)
+        return response
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
 @app.post("/v1/sessions/{session_id}/turns")
 def post_turn(session_id: str, request: TurnRequest):
     try:

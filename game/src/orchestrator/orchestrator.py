@@ -89,6 +89,38 @@ class GameOrchestrator:
 
         return response
 
+    def get_history(self) -> list:
+        # Return a simplified list for the UI tree
+        return [
+            {
+                "turn_index": idx,
+                "chapter_id": entry["chapter"],
+                "level_id": entry["level"],
+                "scene_title": entry["response"].get("ui", {}).get("scene_title", "Unknown"),
+                "user_input_summary": entry["input"][:20] + "..." if len(entry["input"]) > 20 else entry["input"]
+            }
+            for idx, entry in enumerate(self.history)
+        ]
+
+    def rollback(self, turn_index: int):
+        if turn_index < 0 or turn_index >= len(self.history):
+            raise ValueError("Invalid turn index")
+        
+        # Target turn becomes the last valid turn
+        target_turn = self.history[turn_index]
+        
+        # Restore state from that turn
+        self.current_chapter = target_turn["chapter"]
+        self.current_level = target_turn["level"]
+        # In a real app with complex state (inventory), we would need to snapshot state per turn.
+        # For this MVP, we assume state is derived or simple enough to just reset position.
+        
+        # Truncate history to include up to turn_index
+        self.history = self.history[:turn_index+1]
+        
+        # Return the response of the restored turn so UI can re-render
+        return target_turn["response"]
+
     def _build_system_prompt(self) -> str:
         return """You are 'ChoicePilot', the advanced AI Operating System of a semi-autonomous vehicle.
 You are narrating the driving experience to the user (the driver/passenger).

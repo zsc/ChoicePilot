@@ -7,7 +7,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <style>
-        body { background-color: #0f172a; color: #e2e8f0; font-family: 'Segoe UI', sans-serif; }
+        body { background-color: #0f172a; color: #e2e8f0; font-family: 'Segoe UI', sans-serif; overflow: hidden; }
         .cyber-border { border: 1px solid #3b82f6; box-shadow: 0 0 10px rgba(59, 130, 246, 0.3); }
         .choice-btn:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4); }
         .loading-spinner {
@@ -19,52 +19,89 @@
             animation: spin 1s linear infinite;
         }
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        /* Event Tree Styles */
+        .tree-node {
+            position: relative;
+            padding-left: 1.5rem;
+            border-left: 2px solid #334155;
+            padding-bottom: 1.5rem;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .tree-node:last-child { border-left-color: transparent; }
+        .tree-node::before {
+            content: '';
+            position: absolute;
+            left: -0.4rem;
+            top: 0.2rem;
+            width: 0.8rem;
+            height: 0.8rem;
+            border-radius: 50%;
+            background-color: #3b82f6;
+            border: 2px solid #0f172a;
+        }
+        .tree-node:hover::before { box-shadow: 0 0 8px #3b82f6; }
+        .tree-node:hover .node-title { color: #60a5fa; }
+        .active-node::before { background-color: #10b981; box-shadow: 0 0 10px #10b981; }
     </style>
 </head>
-<body class="min-h-screen flex flex-col items-center py-10">
+<body class="flex h-screen w-full">
 
-    <div class="w-full max-w-2xl px-4">
-        <header class="mb-8 text-center">
-            <h1 class="text-3xl font-bold text-blue-400 tracking-wider">CHOICE PILOT</h1>
-            <p class="text-slate-500 text-sm">互动驾驶叙事</p>
-        </header>
-
-        <!-- Scene Image -->
-        <div id="image-container" class="w-full h-64 bg-slate-800 rounded-lg mb-6 overflow-hidden cyber-border flex items-center justify-center relative">
-            <span class="text-slate-600">等待视觉信号接入...</span>
-            <img id="scene-image" class="absolute inset-0 w-full h-full object-cover hidden" />
+    <!-- Left Sidebar: Event Tree -->
+    <div class="w-64 bg-slate-900 border-r border-slate-700 flex flex-col p-4 overflow-y-auto shrink-0">
+        <h2 class="text-xs font-bold text-slate-500 uppercase tracking-widest mb-6">Timeline Protocol</h2>
+        <div id="event-tree" class="space-y-1">
+            <!-- Tree Nodes Injected Here -->
         </div>
+    </div>
 
-        <!-- Narration -->
-        <div class="bg-slate-800/50 p-6 rounded-lg mb-6 border border-slate-700">
-            <h2 id="scene-title" class="text-xl font-semibold text-blue-300 mb-4">连接中...</h2>
-            <div id="narration" class="prose prose-invert max-w-none text-slate-300">
-                正在初始化系统连接...
+    <!-- Main Content Area -->
+    <div class="flex-1 flex flex-col items-center py-10 overflow-y-auto">
+        <div class="w-full max-w-2xl px-4">
+            <header class="mb-8 text-center">
+                <h1 class="text-3xl font-bold text-blue-400 tracking-wider">CHOICE PILOT</h1>
+                <p class="text-slate-500 text-sm">互动驾驶叙事</p>
+            </header>
+
+            <!-- Scene Image -->
+            <div id="image-container" class="w-full h-64 bg-slate-800 rounded-lg mb-6 overflow-hidden cyber-border flex items-center justify-center relative">
+                <span class="text-slate-600">等待视觉信号接入...</span>
+                <img id="scene-image" class="absolute inset-0 w-full h-full object-cover hidden" />
             </div>
-        </div>
 
-        <!-- Input for Extra Context -->
-        <div class="mb-4">
-            <label for="user-text" class="block text-slate-400 text-sm mb-2">驾驶指令 / 额外备注 (可选)</label>
-            <textarea id="user-text" rows="2" 
-                class="w-full bg-slate-900/50 border border-slate-700 rounded p-3 text-slate-200 focus:border-blue-500 focus:outline-none transition-colors text-sm"
-                placeholder="例如：打开双闪，语音查询附近咖啡馆..."></textarea>
-        </div>
+            <!-- Narration -->
+            <div class="bg-slate-800/50 p-6 rounded-lg mb-6 border border-slate-700">
+                <h2 id="scene-title" class="text-xl font-semibold text-blue-300 mb-4">连接中...</h2>
+                <div id="narration" class="prose prose-invert max-w-none text-slate-300">
+                    正在初始化系统连接...
+                </div>
+            </div>
 
-        <!-- Choices -->
-        <div id="choices-container" class="space-y-3">
-            <!-- Buttons injected here -->
-        </div>
+            <!-- Input for Extra Context -->
+            <div class="mb-4">
+                <label for="user-text" class="block text-slate-400 text-sm mb-2">驾驶指令 / 额外备注 (可选)</label>
+                <textarea id="user-text" rows="2" 
+                    class="w-full bg-slate-900/50 border border-slate-700 rounded p-3 text-slate-200 focus:border-blue-500 focus:outline-none transition-colors text-sm"
+                    placeholder="例如：打开双闪，语音查询附近咖啡馆..."></textarea>
+            </div>
 
-        <!-- Loading -->
-        <div id="loading" class="hidden mt-6 flex justify-center items-center space-x-3">
-            <div class="loading-spinner"></div>
-            <span class="text-blue-400 animate-pulse">计算结果中...</span>
+            <!-- Choices -->
+            <div id="choices-container" class="space-y-3">
+                <!-- Buttons injected here -->
+            </div>
+
+            <!-- Loading -->
+            <div id="loading" class="hidden mt-6 flex justify-center items-center space-x-3">
+                <div class="loading-spinner"></div>
+                <span class="text-blue-400 animate-pulse">计算结果中...</span>
+            </div>
         </div>
     </div>
 
     <script>
         let sessionId = "";
+        let currentTurnIndex = -1;
 
         async function initGame() {
             setLoading(true);
@@ -77,8 +114,70 @@
                 const data = await res.json();
                 sessionId = data.session_id;
                 renderTurn(data.initial_turn);
+                updateHistory();
             } catch (e) {
                 document.getElementById('narration').innerText = "无法连接到服务器：" + e;
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        async function updateHistory() {
+            try {
+                const res = await fetch(`/v1/sessions/${sessionId}/history`);
+                const history = await res.json();
+                renderTree(history);
+            } catch(e) {
+                console.error("Failed to fetch history", e);
+            }
+        }
+
+        function renderTree(history) {
+            const container = document.getElementById('event-tree');
+            container.innerHTML = '';
+            
+            history.forEach((node, index) => {
+                const el = document.createElement('div');
+                const isActive = index === history.length - 1;
+                el.className = `tree-node ${isActive ? 'active-node' : ''}`;
+                
+                // Truncate title summary
+                let summary = node.user_input_summary;
+                if (node.user_input_summary.startsWith("User Choice ID")) {
+                    summary = "Choice: " + node.user_input_summary.split(":")[1].substring(0, 10) + "...";
+                } else if (node.user_input_summary.startsWith("START_SESSION")) {
+                    summary = "开始";
+                }
+
+                el.innerHTML = `
+                    <div class="text-xs text-slate-500">CH${node.chapter_id}-L${node.level_id}</div>
+                    <div class="node-title font-medium text-sm text-slate-300 hover:underline">${node.scene_title}</div>
+                    <div class="text-xs text-slate-600 mt-1">${summary}</div>
+                `;
+                
+                el.onclick = () => confirmRollback(node.turn_index);
+                container.appendChild(el);
+            });
+            
+            // Scroll to bottom
+            container.scrollTop = container.scrollHeight;
+        }
+
+        async function confirmRollback(turnIndex) {
+            if(!confirm("确定要回退到这个节点吗？之后的剧情将被重置。")) return;
+            
+            setLoading(true);
+            try {
+                const res = await fetch(`/v1/sessions/${sessionId}/rollback`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ turn_index: turnIndex })
+                });
+                const data = await res.json();
+                renderTurn(data);
+                updateHistory();
+            } catch(e) {
+                alert("回退失败：" + e);
             } finally {
                 setLoading(false);
             }
@@ -87,7 +186,7 @@
         async function makeChoice(choiceId) {
             setLoading(true);
             const userText = document.getElementById('user-text').value;
-            document.getElementById('choices-container').innerHTML = ''; // Clear choices
+            document.getElementById('choices-container').innerHTML = ''; 
             
             try {
                 const res = await fetch(`/v1/sessions/${sessionId}/turns`, {
@@ -99,8 +198,9 @@
                     })
                 });
                 const data = await res.json();
-                document.getElementById('user-text').value = ''; // Clear input
+                document.getElementById('user-text').value = ''; 
                 renderTurn(data);
+                updateHistory();
             } catch (e) {
                 alert("通信中断：" + e);
             } finally {
@@ -121,7 +221,7 @@
                 imgEl.classList.remove('hidden');
                 imgContainer.querySelector('span').classList.add('hidden');
             } else if (ui.should_generate_image) {
-                 // If backend didn't return url (async) or failed, keep placeholder or old image
+                 // Keep old image or placeholder
             }
 
             // Choices
