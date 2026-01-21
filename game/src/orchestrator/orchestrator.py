@@ -1,8 +1,24 @@
 import json
-from typing import Dict, Any, Optional
+import uuid
+import copy
+from typing import Dict, Any, Optional, List
 from game.src.orchestrator.content_loader import ContentLoader
 from game.src.providers.hf_llm import HuggingFaceLLMProvider
 from game.src.providers.hf_image import HuggingFaceImageProvider
+
+class GameNode:
+    def __init__(self, node_id: str, parent_id: Optional[str], 
+                 chapter_id: int, level_id: int, 
+                 state_snapshot: Dict[str, Any],
+                 user_input: str, response: Dict[str, Any]):
+        self.node_id = node_id
+        self.parent_id = parent_id
+        self.chapter_id = chapter_id
+        self.level_id = level_id
+        self.state_snapshot = state_snapshot
+        self.user_input = user_input
+        self.response = response
+        self.children_ids: List[str] = []
 
 class GameOrchestrator:
     def __init__(self, content_dir: str, use_mock: bool = False):
@@ -16,43 +32,112 @@ class GameOrchestrator:
             self.llm = HuggingFaceLLMProvider()
             self.image_provider = HuggingFaceImageProvider()
         
-        # Simple in-memory session state
-        self.current_chapter = 1
-        self.current_level = 1
-        self.history = []
-        self.state = {
-            "inventory": [],
-            "flags": {}
-        }
+        # Tree-based session state
+        self.nodes: Dict[str, GameNode] = {}
+        self.current_node_id: Optional[str] = None
+        self.root_node_id: Optional[str] = None
 
     def start_new_session(self):
-        self.current_chapter = 1
-        self.current_level = 1
-        self.history = []
-        self.state = {"inventory": [], "flags": {}}
-        return self._run_turn(user_input="START_SESSION: Begin the story at Chapter 1, Level 1.")
+        self.nodes = {}
+        self.current_node_id = None
+        
+        initial_state = {"inventory": [], "flags": {}}
+        chapter_id = 1
+        level_id = 1
+        
+        user_input = "START_SESSION: Begin the story at Chapter 1, Level 1."
+        
+        # Run generation
+        response = self._generate_turn(chapter_id, level_id, initial_state, user_input)
+        
+        # Create Root Node
+        node_id = str(uuid.uuid4())
+        new_node = GameNode(
+            node_id=node_id,
+            parent_id=None,
+            chapter_id=chapter_id,
+            level_id=level_id,
+            state_snapshot=initial_state,
+            user_input=user_input,
+            response=response
+        )
+        self.nodes[node_id] = new_node
+        self.root_node_id = node_id
+        self.current_node_id = node_id
+        
+        return response
 
     def submit_turn(self, choice_id: str, user_text: str = "") -> Dict[str, Any]:
-        user_input = f"User Choice ID: {choice_id}. Additional context: {user_text}"
-        return self._run_turn(user_input)
+        if not self.current_node_id:
+            raise ValueError("Session not started")
+            
+        current_node = self.nodes[self.current_node_id]
+        
+        # Calculate Next State (based on current node's response + progression logic)
+        # Note: In a real engine, we'd apply the specific deltas from the *previous* turn's output here
+        # But for LLM-driven flow, we pass the current state snapshot and let LLM hallucinate next or assume continuity.
+        # Ideally, we should update the snapshot based on the `state_update` of the current_node.response
+        
+        # 1. Update State from Previous Turn's Output
+        prev_update = current_node.response.get("state_update", {})
+        next_state = copy.deepcopy(current_node.state_snapshot)
+        
+        # Apply flags/inventory from previous turn (if any)
+        # (Simplified logic: we just pass the snapshot. The LLM sees "Current State" in prompt)
 
-    def _run_turn(self, user_input: str) -> Dict[str, Any]:
-        # 1. Prepare Context
-        chapter_data = self.loader.load_chapter(self.current_chapter)
-        level_data = self.loader.get_level(self.current_chapter, self.current_level)
+        # 2. Determine Next Chapter/Level
+        next_chapter = current_node.chapter_id
+        next_level = current_node.level_id
+        
+        progress = prev_update.get("chapter_progress", {})
+        if progress.get("advance", False):
+            if next_level == 1: next_level = 2
+            # Use specific IDs if provided
+            if "level_id" in progress: next_level = progress["level_id"]
+            if "chapter_id" in progress: next_chapter = progress["chapter_id"]
+
+        user_input = f"User Choice ID: {choice_id}. Additional context: {user_text}"
+        
+        # 3. Generate New Response
+        response = self._generate_turn(next_chapter, next_level, next_state, user_input)
+        
+        # 4. Create New Node
+        new_node_id = str(uuid.uuid4())
+        new_node = GameNode(
+            node_id=new_node_id,
+            parent_id=self.current_node_id,
+            chapter_id=next_chapter,
+            level_id=next_level,
+            state_snapshot=next_state, # Logic: State at START of this turn
+            user_input=user_input,
+            response=response
+        )
+        
+        # Link to parent
+        self.nodes[new_node_id] = new_node
+        current_node.children_ids.append(new_node_id)
+        
+        # Move Head
+        self.current_node_id = new_node_id
+        
+        return response
+
+    def _generate_turn(self, chapter_id: int, level_id: int, state: Dict, user_input: str) -> Dict[str, Any]:
+        # Load Context
+        chapter_data = self.loader.load_chapter(chapter_id)
+        level_data = self.loader.get_level(chapter_id, level_id)
         
         system_prompt = self._build_system_prompt()
-        developer_prompt = self._build_developer_prompt(chapter_data, level_data)
+        developer_prompt = self._build_developer_prompt(chapter_data, level_data, state)
         full_user_prompt = f"{developer_prompt}\n\nUser Input: {user_input}"
 
-        # 2. Get LLM response
-        if hasattr(self.llm, 'generate_response_real'): # Check if mock or real
-             # Adapter for mock
-             response = self.llm.generate_response(self.current_chapter, self.current_level, user_input)
+        # Call LLM
+        if hasattr(self.llm, 'generate_response_real'):
+             response = self.llm.generate_response(chapter_id, level_id, user_input)
         else:
              response = self.llm.generate_response(system_prompt, full_user_prompt)
 
-        # 3. Handle Image Generation
+        # Image Generation
         if self.image_provider and response.get("ui", {}).get("should_generate_image", False):
             prompt = response["ui"].get("image_prompt")
             if prompt:
@@ -60,66 +145,41 @@ class GameOrchestrator:
                 if img_url:
                     response["ui"]["image_url"] = img_url
 
-        # 4. Update internal state based on response
-        state_update = response.get("state_update", {})
-        
-        # Update Chapter Progress
-        progress = state_update.get("chapter_progress", {})
-        if progress.get("advance", False):
-            # Simple advancement logic
-            # In real app, we check if next level exists, else next chapter
-            if self.current_level == 1:
-                self.current_level = 2 
-            else:
-                 # Demo limit
-                 pass
-            # Or use LLM provided IDs if reliable
-            if "level_id" in progress:
-                self.current_level = progress["level_id"]
-            if "chapter_id" in progress:
-                self.current_chapter = progress["chapter_id"]
-
-        # 5. Log history
-        self.history.append({
-            "chapter": self.current_chapter,
-            "level": self.current_level,
-            "input": user_input,
-            "response": response
-        })
-
         return response
 
-    def get_history(self) -> list:
-        # Return a simplified list for the UI tree
-        return [
-            {
-                "turn_index": idx,
-                "chapter_id": entry["chapter"],
-                "level_id": entry["level"],
-                "scene_title": entry["response"].get("ui", {}).get("scene_title", "Unknown"),
-                "user_input_summary": entry["input"][:20] + "..." if len(entry["input"]) > 20 else entry["input"]
-            }
-            for idx, entry in enumerate(self.history)
-        ]
+    def switch_to_node(self, node_id: str) -> Dict[str, Any]:
+        """
+        Switches the current head to an existing node (Time Travel).
+        Does NOT delete history.
+        """
+        if node_id not in self.nodes:
+            raise ValueError(f"Node {node_id} not found")
+            
+        self.current_node_id = node_id
+        return self.nodes[node_id].response
 
-    def rollback(self, turn_index: int):
-        if turn_index < 0 or turn_index >= len(self.history):
-            raise ValueError("Invalid turn index")
-        
-        # Target turn becomes the last valid turn
-        target_turn = self.history[turn_index]
-        
-        # Restore state from that turn
-        self.current_chapter = target_turn["chapter"]
-        self.current_level = target_turn["level"]
-        # In a real app with complex state (inventory), we would need to snapshot state per turn.
-        # For this MVP, we assume state is derived or simple enough to just reset position.
-        
-        # Truncate history to include up to turn_index
-        self.history = self.history[:turn_index+1]
-        
-        # Return the response of the restored turn so UI can re-render
-        return target_turn["response"]
+    def get_tree_data(self) -> Dict[str, Any]:
+        """
+        Returns the full tree structure and the current active node ID.
+        """
+        # We return a flat list of nodes for easier parsing on frontend, 
+        # or a nested structure. Flat list with parent_id is often easier for UI to reconstruct.
+        serialized_nodes = {}
+        for nid, node in self.nodes.items():
+            serialized_nodes[nid] = {
+                "id": node.node_id,
+                "parent_id": node.parent_id,
+                "children_ids": node.children_ids,
+                "scene_title": node.response.get("ui", {}).get("scene_title", "Unknown"),
+                "summary": node.user_input[:30] + "..." if len(node.user_input) > 30 else node.user_input,
+                "active": (nid == self.current_node_id)
+            }
+            
+        return {
+            "root_id": self.root_node_id,
+            "current_id": self.current_node_id,
+            "nodes": serialized_nodes
+        }
 
     def _build_system_prompt(self) -> str:
         return """You are 'ChoicePilot', the advanced AI Operating System of a semi-autonomous vehicle.
@@ -143,7 +203,7 @@ Output JSON strictly following this schema:
     "image_prompt": "string (Visual description of the view FROM the cockpit or OF the car in the environment)"
   },
   "state_update": {
-    "chapter_progress": { "chapter_id": int, "level_id": int, "advance": boolean }
+    "chapter_progress": { "chapter_id": int, "level_id": int, "advance": boolean, "level_id_override": \"optional int\" }
   },
   "mcp_actions": []
 }
@@ -153,7 +213,7 @@ IMPORTANT:
 - If the user provides 'Additional Context', treat it as a direct Voice Command or sudden physical action.
 """
 
-    def _build_developer_prompt(self, chapter_data: Dict, level_data: Dict) -> str:
+    def _build_developer_prompt(self, chapter_data: Dict, level_data: Dict, state: Dict) -> str:
         return f"""
 Current Context:
 Chapter {chapter_data.get('chapter_id')}: {chapter_data.get('title')}
@@ -164,6 +224,6 @@ Level Scene Context:
 {chapter_data.get('narrative_source', '')}
 
 Current State:
-Inventory: {self.state['inventory']}
-Flags: {self.state['flags']}
+Inventory: {state.get('inventory')}
+Flags: {state.get('flags')}
 """

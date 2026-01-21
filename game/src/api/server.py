@@ -21,7 +21,6 @@ app.add_middleware(
 # Initialize Orchestrator
 base_path = os.getcwd()
 content_path = os.path.join(base_path, "game", "content")
-# Check if HF Token exists, otherwise fallback or warn
 orchestrator = GameOrchestrator(content_path, use_mock=False)
 
 class CreateSessionRequest(BaseModel):
@@ -30,6 +29,9 @@ class CreateSessionRequest(BaseModel):
 class TurnRequest(BaseModel):
     choice_id: str
     user_text: Optional[str] = None
+
+class SwitchNodeRequest(BaseModel):
+    node_id: str
 
 # Mount Static Files
 app.mount("/static", StaticFiles(directory="game/src/api/static"), name="static")
@@ -44,23 +46,19 @@ def create_session(request: CreateSessionRequest):
         initial_turn = orchestrator.start_new_session()
         return {
             "session_id": "session_001",
-            "current": {"chapter_id": 1, "level_id": 1},
             "initial_turn": initial_turn
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-class RollbackRequest(BaseModel):
-    turn_index: int
+@app.get("/v1/sessions/{session_id}/tree")
+def get_tree(session_id: str):
+    return orchestrator.get_tree_data()
 
-@app.get("/v1/sessions/{session_id}/history")
-def get_history(session_id: str):
-    return orchestrator.get_history()
-
-@app.post("/v1/sessions/{session_id}/rollback")
-def rollback_session(session_id: str, request: RollbackRequest):
+@app.post("/v1/sessions/{session_id}/switch")
+def switch_node(session_id: str, request: SwitchNodeRequest):
     try:
-        response = orchestrator.rollback(request.turn_index)
+        response = orchestrator.switch_to_node(request.node_id)
         return response
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))

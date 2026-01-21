@@ -20,39 +20,30 @@
         }
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
         
-        /* Event Tree Styles */
-        .tree-node {
-            position: relative;
-            padding-left: 1.5rem;
-            border-left: 2px solid #334155;
-            padding-bottom: 1.5rem;
+        /* Tree Styles */
+        .tree-item { margin-left: 12px; position: relative; }
+        .tree-content { 
+            padding: 6px 10px; 
+            border-left: 2px solid #334155; 
             cursor: pointer;
             transition: all 0.2s;
+            border-radius: 4px;
         }
-        .tree-node:last-child { border-left-color: transparent; }
-        .tree-node::before {
-            content: '';
-            position: absolute;
-            left: -0.4rem;
-            top: 0.2rem;
-            width: 0.8rem;
-            height: 0.8rem;
-            border-radius: 50%;
-            background-color: #3b82f6;
-            border: 2px solid #0f172a;
-        }
-        .tree-node:hover::before { box-shadow: 0 0 8px #3b82f6; }
-        .tree-node:hover .node-title { color: #60a5fa; }
-        .active-node::before { background-color: #10b981; box-shadow: 0 0 10px #10b981; }
+        .tree-content:hover { background-color: #1e293b; border-left-color: #60a5fa; }
+        .tree-active { border-left-color: #10b981; background-color: #1e293b; }
+        .tree-active .node-title { color: #34d399; }
+        
+        /* Branch connection lines - simplified */
+        .tree-children { margin-left: 4px; }
     </style>
 </head>
 <body class="flex h-screen w-full">
 
-    <!-- Left Sidebar: Event Tree -->
-    <div class="w-64 bg-slate-900 border-r border-slate-700 flex flex-col p-4 overflow-y-auto shrink-0">
-        <h2 class="text-xs font-bold text-slate-500 uppercase tracking-widest mb-6">Timeline Protocol</h2>
-        <div id="event-tree" class="space-y-1">
-            <!-- Tree Nodes Injected Here -->
+    <!-- Left Sidebar: Tree -->
+    <div class="w-80 bg-slate-900 border-r border-slate-700 flex flex-col p-4 overflow-y-auto shrink-0">
+        <h2 class="text-xs font-bold text-slate-500 uppercase tracking-widest mb-4">Probability Tree</h2>
+        <div id="event-tree" class="text-sm">
+            <!-- Tree Injected Here -->
         </div>
     </div>
 
@@ -101,8 +92,7 @@
 
     <script>
         let sessionId = "";
-        let currentTurnIndex = -1;
-
+        
         async function initGame() {
             setLoading(true);
             try {
@@ -114,7 +104,7 @@
                 const data = await res.json();
                 sessionId = data.session_id;
                 renderTurn(data.initial_turn);
-                updateHistory();
+                updateTree();
             } catch (e) {
                 document.getElementById('narration').innerText = "无法连接到服务器：" + e;
             } finally {
@@ -122,62 +112,87 @@
             }
         }
 
-        async function updateHistory() {
+        async function updateTree() {
             try {
-                const res = await fetch(`/v1/sessions/${sessionId}/history`);
-                const history = await res.json();
-                renderTree(history);
+                const res = await fetch(`/v1/sessions/${sessionId}/tree`);
+                const data = await res.json();
+                renderTree(data);
             } catch(e) {
-                console.error("Failed to fetch history", e);
+                console.error("Failed to fetch tree", e);
             }
         }
 
-        function renderTree(history) {
+        function renderTree(treeData) {
             const container = document.getElementById('event-tree');
             container.innerHTML = '';
             
-            history.forEach((node, index) => {
-                const el = document.createElement('div');
-                const isActive = index === history.length - 1;
-                el.className = `tree-node ${isActive ? 'active-node' : ''}`;
+            if (!treeData.root_id) return;
+
+            const nodes = treeData.nodes;
+            const currentId = treeData.current_id;
+
+            // Recursive function to build DOM
+            function buildNode(nodeId) {
+                const node = nodes[nodeId];
+                if (!node) return null;
+
+                const wrapper = document.createElement('div');
+                wrapper.className = 'tree-item';
+
+                const content = document.createElement('div');
+                content.className = `tree-content ${nodeId === currentId ? 'tree-active' : ''}`;
+                content.onclick = () => switchNode(nodeId);
                 
-                // Truncate title summary
-                let summary = node.user_input_summary;
-                if (node.user_input_summary.startsWith("User Choice ID")) {
-                    summary = "Choice: " + node.user_input_summary.split(":")[1].substring(0, 10) + "...";
-                } else if (node.user_input_summary.startsWith("START_SESSION")) {
-                    summary = "开始";
+                let summary = node.summary || "";
+                if (summary.startsWith("User Choice ID")) {
+                    summary = "Choice: " + summary.split(":")[1].substring(0, 10);
+                } else if (summary.startsWith("START_SESSION")) {
+                    summary = "Start";
                 }
 
-                el.innerHTML = `
-                    <div class="text-xs text-slate-500">CH${node.chapter_id}-L${node.level_id}</div>
-                    <div class="node-title font-medium text-sm text-slate-300 hover:underline">${node.scene_title}</div>
-                    <div class="text-xs text-slate-600 mt-1">${summary}</div>
+                content.innerHTML = `
+                    <div class="node-title font-medium text-slate-300 text-xs">${node.scene_title}</div>
+                    <div class="text-[10px] text-slate-500 truncate">${summary}</div>
                 `;
                 
-                el.onclick = () => confirmRollback(node.turn_index);
-                container.appendChild(el);
-            });
+                wrapper.appendChild(content);
+
+                if (node.children_ids && node.children_ids.length > 0) {
+                    const childrenContainer = document.createElement('div');
+                    childrenContainer.className = 'tree-children';
+                    node.children_ids.forEach(childId => {
+                        const childEl = buildNode(childId);
+                        if (childEl) childrenContainer.appendChild(childEl);
+                    });
+                    wrapper.appendChild(childrenContainer);
+                }
+
+                return wrapper;
+            }
+
+            const rootEl = buildNode(treeData.root_id);
+            if (rootEl) container.appendChild(rootEl);
             
-            // Scroll to bottom
-            container.scrollTop = container.scrollHeight;
+            // Try to scroll active into view
+            setTimeout(() => {
+                const active = document.querySelector('.tree-active');
+                if(active) active.scrollIntoView({behavior: "smooth", block: "center"});
+            }, 100);
         }
 
-        async function confirmRollback(turnIndex) {
-            if(!confirm("确定要回退到这个节点吗？之后的剧情将被重置。")) return;
-            
+        async function switchNode(nodeId) {
             setLoading(true);
             try {
-                const res = await fetch(`/v1/sessions/${sessionId}/rollback`, {
+                const res = await fetch(`/v1/sessions/${sessionId}/switch`, {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({ turn_index: turnIndex })
+                    body: JSON.stringify({ node_id: nodeId })
                 });
                 const data = await res.json();
                 renderTurn(data);
-                updateHistory();
+                updateTree();
             } catch(e) {
-                alert("回退失败：" + e);
+                alert("切换节点失败：" + e);
             } finally {
                 setLoading(false);
             }
@@ -200,7 +215,7 @@
                 const data = await res.json();
                 document.getElementById('user-text').value = ''; 
                 renderTurn(data);
-                updateHistory();
+                updateTree();
             } catch (e) {
                 alert("通信中断：" + e);
             } finally {
@@ -221,7 +236,7 @@
                 imgEl.classList.remove('hidden');
                 imgContainer.querySelector('span').classList.add('hidden');
             } else if (ui.should_generate_image) {
-                 // Keep old image or placeholder
+                 // Keep old
             }
 
             // Choices
