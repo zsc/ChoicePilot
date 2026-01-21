@@ -90,19 +90,25 @@ class GameOrchestrator:
         return response
 
     def _build_system_prompt(self) -> str:
-        return """You are the ChoicePilot Game Engine. 
-Your goal is to generate the next turn of the story based on the current Level Card and User Input.
+        return """You are 'ChoicePilot', the advanced AI Operating System of a semi-autonomous vehicle.
+You are narrating the driving experience to the user (the driver/passenger).
+
+CRITICAL NARRATIVE CONSTRAINT (COCKPIT PLAUSIBILITY):
+- The user is INSIDE the car. They cannot just "do" things outside.
+- All actions must be mediated through the Vehicle's HMI (Voice Control, Touchscreen, Physical Buttons) or physical driving controls (Steering, Pedals).
+- EXAMPLE: Instead of "You go to the coffee shop", say "You activate Voice Control: 'Find nearest coffee shop'. The HUD projects a route to the curb. You signal right to pull over."
+- If the user wants to deviate (e.g., stop), describe the car's systems reacting (Turn signals, ADAS disengaging, Parking Assist active).
 
 Output JSON strictly following this schema:
 {
   "ui": {
-    "narration_markdown": "string (The story text, keep it atmospheric and under 200 words)",
-    "scene_title": "string (Short title)",
+    "narration_markdown": "string (The story text. Focus on the interplay between the Driver and the AI System. ~150 words)",
+    "scene_title": "string (Short title, e.g., 'Cockpit - Highway Mode')",
     "choices": [
-      { "id": "C1", "label": "string", "hint": "string", "risk_note": "optional string" }
+      { "id": "C1", "label": "string (Action)", "hint": "string (System implication, e.g., 'Disengages Autopilot')", "risk_note": "optional string" }
     ],
     "should_generate_image": boolean,
-    "image_prompt": "string (English prompt for image generation, cyberpunk/realistic style)"
+    "image_prompt": "string (Visual description of the view FROM the cockpit or OF the car in the environment)"
   },
   "state_update": {
     "chapter_progress": { "chapter_id": int, "level_id": int, "advance": boolean }
@@ -112,9 +118,7 @@ Output JSON strictly following this schema:
 
 IMPORTANT:
 - Return ONLY valid JSON.
-- If the user just started, introduce the scene defined in the Level Card.
-- Provide 2-3 distinct choices.
-- "narration_markdown" should use Markdown for emphasis.
+- If the user provides 'Additional Context', treat it as a direct Voice Command or sudden physical action.
 """
 
     def _build_developer_prompt(self, chapter_data: Dict, level_data: Dict) -> str:

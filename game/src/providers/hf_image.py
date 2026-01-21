@@ -19,8 +19,8 @@ class HuggingFaceImageProvider:
             image = self.client.text_to_image(
                 prompt,
                 model=self.model_id,
-                width=1024,
-                height=1024,
+                width=512,
+                height=512,
                 num_inference_steps=4, # Z-Image-Turbo is fast
                 guidance_scale=0.0,
                 seed=42, 

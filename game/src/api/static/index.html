@@ -43,6 +43,14 @@
             </div>
         </div>
 
+        <!-- Input for Extra Context -->
+        <div class="mb-4">
+            <label for="user-text" class="block text-slate-400 text-sm mb-2">驾驶指令 / 额外备注 (可选)</label>
+            <textarea id="user-text" rows="2" 
+                class="w-full bg-slate-900/50 border border-slate-700 rounded p-3 text-slate-200 focus:border-blue-500 focus:outline-none transition-colors text-sm"
+                placeholder="例如：打开双闪，语音查询附近咖啡馆..."></textarea>
+        </div>
+
         <!-- Choices -->
         <div id="choices-container" class="space-y-3">
             <!-- Buttons injected here -->
@@ -78,14 +86,20 @@
 
         async function makeChoice(choiceId) {
             setLoading(true);
+            const userText = document.getElementById('user-text').value;
             document.getElementById('choices-container').innerHTML = ''; // Clear choices
+            
             try {
                 const res = await fetch(`/v1/sessions/${sessionId}/turns`, {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({ choice_id: choiceId })
+                    body: JSON.stringify({ 
+                        choice_id: choiceId,
+                        user_text: userText
+                    })
                 });
                 const data = await res.json();
+                document.getElementById('user-text').value = ''; // Clear input
                 renderTurn(data);
             } catch (e) {
                 alert("通信中断：" + e);
