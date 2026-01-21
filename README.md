@@ -26,23 +26,29 @@ game/
     pip install -r requirements.txt
     ```
 
-2.  **启动服务**:
+2.  **配置 API Key (重要)**:
+    你需要 Hugging Face Token 才能使用真实模型。
+    ```bash
+    export HF_TOKEN="your_huggingface_token_here"
+    ```
+    或者将其写入 `~/.huggingface/token`。
+
+3.  **启动 Web 服务**:
     ```bash
     python -m game.src.api.server
     ```
-    服务默认运行在 `http://localhost:8000`。
 
-3.  **开始游玩 (CLI 演示版)**:
-    直接运行根目录下的 `play.py` 脚本，体验第一章剧情：
-    ```bash
-    python play.py
-    ```
+4.  **开始游玩**:
+    打开浏览器访问: `http://localhost:8000/static/index.html`
+
+    *如果 API Token 无效，系统可能会报错或无法生成图片。*
 
 ## 功能特性 (MVP)
 
+*   **Web 互动界面**: 赛博朋克风格 UI，支持实时生图。
+*   **真实 LLM 驱动**: 接入 Qwen/Qwen2.5-72B-Instruct 生成动态剧情。
+*   **AI 生图**: 接入 Tongyi-MAI/Z-Image-Turbo 生成场景配图。
 *   **8章×5关** 互动剧情框架
-*   **LLM 驱动**: 生成叙事、选项及结构化动作
-*   **模拟 MCP 工具**: 模拟导航、车辆控制、文生图能力
 *   **用户偏好系统**: 记录并根据用户选择更新偏好画像
 
 ## 规格文档

@@ -1,48 +1,85 @@
+import json
+from typing import Dict, Any, Optional
 from game.src.orchestrator.content_loader import ContentLoader
-from game.src.providers.mock_llm import MockLLMProvider
-from typing import Dict, Any
+from game.src.providers.hf_llm import HuggingFaceLLMProvider
+from game.src.providers.hf_image import HuggingFaceImageProvider
 
 class GameOrchestrator:
-    def __init__(self, content_dir: str):
+    def __init__(self, content_dir: str, use_mock: bool = False):
         self.loader = ContentLoader(content_dir)
-        self.llm = MockLLMProvider()
+        
+        if use_mock:
+            from game.src.providers.mock_llm import MockLLMProvider
+            self.llm = MockLLMProvider()
+            self.image_provider = None
+        else:
+            self.llm = HuggingFaceLLMProvider()
+            self.image_provider = HuggingFaceImageProvider()
         
         # Simple in-memory session state
         self.current_chapter = 1
         self.current_level = 1
         self.history = []
+        self.state = {
+            "inventory": [],
+            "flags": {}
+        }
 
     def start_new_session(self):
         self.current_chapter = 1
         self.current_level = 1
         self.history = []
-        # Load initial context
-        self.loader.load_chapter(self.current_chapter)
-        return self._run_turn(user_input="START_SESSION")
+        self.state = {"inventory": [], "flags": {}}
+        return self._run_turn(user_input="START_SESSION: Begin the story at Chapter 1, Level 1.")
 
     def submit_turn(self, choice_id: str, user_text: str = "") -> Dict[str, Any]:
-        user_input = f"{choice_id}: {user_text}"
+        user_input = f"User Choice ID: {choice_id}. Additional context: {user_text}"
         return self._run_turn(user_input)
 
     def _run_turn(self, user_input: str) -> Dict[str, Any]:
-        # 1. Get LLM response
-        response = self.llm.generate_response(
-            self.current_chapter, 
-            self.current_level, 
-            user_input
-        )
+        # 1. Prepare Context
+        chapter_data = self.loader.load_chapter(self.current_chapter)
+        level_data = self.loader.get_level(self.current_chapter, self.current_level)
+        
+        system_prompt = self._build_system_prompt()
+        developer_prompt = self._build_developer_prompt(chapter_data, level_data)
+        full_user_prompt = f"{developer_prompt}\n\nUser Input: {user_input}"
 
-        # 2. Update internal state based on response (Simplified logic for demo)
-        # In a real app, we would parse state_update from LLM
-        if user_input != "START_SESSION":
-            # Simple logic to advance level for demo purposes
+        # 2. Get LLM response
+        if hasattr(self.llm, 'generate_response_real'): # Check if mock or real
+             # Adapter for mock
+             response = self.llm.generate_response(self.current_chapter, self.current_level, user_input)
+        else:
+             response = self.llm.generate_response(system_prompt, full_user_prompt)
+
+        # 3. Handle Image Generation
+        if self.image_provider and response.get("ui", {}).get("should_generate_image", False):
+            prompt = response["ui"].get("image_prompt")
+            if prompt:
+                img_url = self.image_provider.generate_image(prompt)
+                if img_url:
+                    response["ui"]["image_url"] = img_url
+
+        # 4. Update internal state based on response
+        state_update = response.get("state_update", {})
+        
+        # Update Chapter Progress
+        progress = state_update.get("chapter_progress", {})
+        if progress.get("advance", False):
+            # Simple advancement logic
+            # In real app, we check if next level exists, else next chapter
             if self.current_level == 1:
-                self.current_level = 2
+                self.current_level = 2 
             else:
-                # End of demo loop or just stay on level 2
-                pass
+                 # Demo limit
+                 pass
+            # Or use LLM provided IDs if reliable
+            if "level_id" in progress:
+                self.current_level = progress["level_id"]
+            if "chapter_id" in progress:
+                self.current_chapter = progress["chapter_id"]
 
-        # 3. Log history
+        # 5. Log history
         self.history.append({
             "chapter": self.current_chapter,
             "level": self.current_level,
@@ -51,3 +88,46 @@ class GameOrchestrator:
         })
 
         return response
+
+    def _build_system_prompt(self) -> str:
+        return """You are the ChoicePilot Game Engine. 
+Your goal is to generate the next turn of the story based on the current Level Card and User Input.
+
+Output JSON strictly following this schema:
+{
+  "ui": {
+    "narration_markdown": "string (The story text, keep it atmospheric and under 200 words)",
+    "scene_title": "string (Short title)",
+    "choices": [
+      { "id": "C1", "label": "string", "hint": "string", "risk_note": "optional string" }
+    ],
+    "should_generate_image": boolean,
+    "image_prompt": "string (English prompt for image generation, cyberpunk/realistic style)"
+  },
+  "state_update": {
+    "chapter_progress": { "chapter_id": int, "level_id": int, "advance": boolean }
+  },
+  "mcp_actions": []
+}
+
+IMPORTANT:
+- Return ONLY valid JSON.
+- If the user just started, introduce the scene defined in the Level Card.
+- Provide 2-3 distinct choices.
+- "narration_markdown" should use Markdown for emphasis.
+"""
+
+    def _build_developer_prompt(self, chapter_data: Dict, level_data: Dict) -> str:
+        return f"""
+Current Context:
+Chapter {chapter_data.get('chapter_id')}: {chapter_data.get('title')}
+Level {level_data.get('level_id')}: {level_data.get('title')}
+Goal: {level_data.get('goal')}
+
+Level Scene Context:
+{chapter_data.get('narrative_source', '')}
+
+Current State:
+Inventory: {self.state['inventory']}
+Flags: {self.state['flags']}
+"""

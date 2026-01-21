@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ChoicePilot - 雾城早高峰</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        body { background-color: #0f172a; color: #e2e8f0; font-family: 'Segoe UI', sans-serif; }
+        .cyber-border { border: 1px solid #3b82f6; box-shadow: 0 0 10px rgba(59, 130, 246, 0.3); }
+        .choice-btn:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4); }
+        .loading-spinner {
+            border: 4px solid rgba(255, 255, 255, 0.1);
+            border-left-color: #3b82f6;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center py-10">
+
+    <div class="w-full max-w-2xl px-4">
+        <header class="mb-8 text-center">
+            <h1 class="text-3xl font-bold text-blue-400 tracking-wider">CHOICE PILOT</h1>
+            <p class="text-slate-500 text-sm">Interactive Drive Narrative</p>
+        </header>
+
+        <!-- Scene Image -->
+        <div id="image-container" class="w-full h-64 bg-slate-800 rounded-lg mb-6 overflow-hidden cyber-border flex items-center justify-center relative">
+            <span class="text-slate-600">Waiting for visual uplink...</span>
+            <img id="scene-image" class="absolute inset-0 w-full h-full object-cover hidden" />
+        </div>
+
+        <!-- Narration -->
+        <div class="bg-slate-800/50 p-6 rounded-lg mb-6 border border-slate-700">
+            <h2 id="scene-title" class="text-xl font-semibold text-blue-300 mb-4">Connecting...</h2>
+            <div id="narration" class="prose prose-invert max-w-none text-slate-300">
+                Initializing system link...
+            </div>
+        </div>
+
+        <!-- Choices -->
+        <div id="choices-container" class="space-y-3">
+            <!-- Buttons injected here -->
+        </div>
+
+        <!-- Loading -->
+        <div id="loading" class="hidden mt-6 flex justify-center items-center space-x-3">
+            <div class="loading-spinner"></div>
+            <span class="text-blue-400 animate-pulse">Computing Outcome...</span>
+        </div>
+    </div>
+
+    <script>
+        let sessionId = "";
+
+        async function initGame() {
+            setLoading(true);
+            try {
+                const res = await fetch('/v1/sessions', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({})
+                });
+                const data = await res.json();
+                sessionId = data.session_id;
+                renderTurn(data.initial_turn);
+            } catch (e) {
+                document.getElementById('narration').innerText = "Failed to connect to server: " + e;
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        async function makeChoice(choiceId) {
+            setLoading(true);
+            document.getElementById('choices-container').innerHTML = ''; // Clear choices
+            try {
+                const res = await fetch(`/v1/sessions/${sessionId}/turns`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ choice_id: choiceId })
+                });
+                const data = await res.json();
+                renderTurn(data);
+            } catch (e) {
+                alert("Communication breakdown: " + e);
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        function renderTurn(data) {
+            const ui = data.ui;
+            document.getElementById('scene-title').innerText = ui.scene_title || "Unknown Scene";
+            document.getElementById('narration').innerHTML = marked.parse(ui.narration_markdown || "");
+
+            // Image
+            const imgContainer = document.getElementById('image-container');
+            const imgEl = document.getElementById('scene-image');
+            if (ui.image_url) {
+                imgEl.src = ui.image_url;
+                imgEl.classList.remove('hidden');
+                imgContainer.querySelector('span').classList.add('hidden');
+            } else if (ui.should_generate_image) {
+                 // If backend didn't return url (async) or failed, keep placeholder or old image
+            }
+
+            // Choices
+            const container = document.getElementById('choices-container');
+            container.innerHTML = '';
+            (ui.choices || []).forEach(choice => {
+                const btn = document.createElement('button');
+                btn.className = "w-full text-left bg-slate-800 hover:bg-slate-700 p-4 rounded border border-slate-600 transition-all choice-btn flex justify-between items-center group";
+                btn.onclick = () => makeChoice(choice.id);
+                
+                btn.innerHTML = `
+                    <div>
+                        <div class="font-medium text-blue-100 group-hover:text-blue-400">${choice.label}</div>
+                        ${choice.hint ? `<div class="text-xs text-slate-500 mt-1">${choice.hint}</div>` : ''}
+                    </div>
+                    ${choice.risk_note ? `<span class="text-xs text-red-400 bg-red-900/20 px-2 py-1 rounded border border-red-900/50">${choice.risk_note}</span>` : ''}
+                `;
+                container.appendChild(btn);
+            });
+        }
+
+        function setLoading(isLoading) {
+            const loader = document.getElementById('loading');
+            if (isLoading) loader.classList.remove('hidden');
+            else loader.classList.add('hidden');
+        }
+
+        // Start
+        initGame();
+    </script>
+</body>
+</html>
