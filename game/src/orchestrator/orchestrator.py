@@ -147,12 +147,30 @@ class GameOrchestrator:
             "timeline": []
         }
         
+        # Helper to find choice label
+        def resolve_choice(node, raw_input):
+            if not node.parent_id or node.parent_id not in self.nodes:
+                return raw_input
+            parent = self.nodes[node.parent_id]
+            if "User Choice ID:" in raw_input:
+                try:
+                    cid = raw_input.split("User Choice ID:")[1].split(".")[0].strip()
+                    for c in parent.response.get("ui", {}).get("choices", []):
+                        if c["id"] == cid:
+                            return f"Selected '{c['label']}' ({cid})"
+                except:
+                    pass
+            return raw_input
+
         for node in history_nodes:
+            resolved_input = resolve_choice(node, node.user_input)
+            
             export_data["timeline"].append({
                 "node_id": node.node_id,
                 "chapter_id": node.chapter_id,
                 "level_id": node.level_id,
-                "user_input": node.user_input,
+                "user_input_raw": node.user_input,
+                "user_action_resolved": resolved_input,
                 "scene_title": node.response.get("ui", {}).get("scene_title", "Unknown"),
                 "narration": node.response.get("ui", {}).get("narration_markdown", ""),
                 "choices_offered": [c["label"] for c in node.response.get("ui", {}).get("choices", [])]
@@ -169,18 +187,57 @@ class GameOrchestrator:
         history_nodes = self.get_linear_history()
         recent_history = history_nodes[-5:] if history_nodes else []
         
-        history_text = "Recent History:\n"
-        for node in recent_history:
+        history_text = "STORY SO FAR (Most recent first):\n"
+        
+        # We need to resolve the *current* user_input's choice ID if possible for the prompt?
+        # No, user_input is what comes IN. But for the *history logs* (previous turns), we need to resolve them.
+        
+        for i, node in enumerate(reversed(recent_history)):
             scene_title = node.response.get("ui", {}).get("scene_title", "Unknown")
-            summary = node.user_input
-            if summary.startswith("User Choice ID"):
-                 # Clean up summary for prompt
-                 summary = f"User chose: {summary}" 
-            history_text += f"- [{scene_title}] {summary}\n"
+            raw_input = node.user_input
+            
+            # Resolve Choice ID to Label if possible
+            # We need to look at the *parent's* choices to find what this choice ID meant.
+            action_desc = raw_input
+            if node.parent_id and node.parent_id in self.nodes:
+                parent_node = self.nodes[node.parent_id]
+                parent_choices = parent_node.response.get("ui", {}).get("choices", [])
+                
+                # Extract Choice ID from "User Choice ID: C1..."
+                if "User Choice ID:" in raw_input:
+                    try:
+                        # minimal parsing
+                        extracted_id = raw_input.split("User Choice ID:")[1].split(".")[0].strip()
+                        # find label
+                        for c in parent_choices:
+                            if c["id"] == extracted_id:
+                                action_desc = f"User chose: '{c['label']}'"
+                                break
+                    except:
+                        pass
+            
+            history_text += f"Turn -{i}: [{scene_title}] {action_desc}\n"
         
         system_prompt = self._build_system_prompt()
         developer_prompt = self._build_developer_prompt(chapter_data, level_data, state, history_text)
-        full_user_prompt = f"{developer_prompt}\n\nUser Input: {user_input}"
+        
+        # Enhance User Input with resolved label for the *current* turn if possible
+        # (The user just clicked something. We want the LLM to know what that text was, not just C1)
+        final_user_input = user_input
+        if self.current_node_id and "User Choice ID:" in user_input:
+             # The current head is the parent of the *to be generated* node
+             curr_node = self.nodes[self.current_node_id]
+             prev_choices = curr_node.response.get("ui", {}).get("choices", [])
+             try:
+                extracted_id = user_input.split("User Choice ID:")[1].split(".")[0].strip()
+                for c in prev_choices:
+                    if c["id"] == extracted_id:
+                        final_user_input += f"\n(ACTION MEANING: The user selected '{c['label']}'. Continue the story based on this action.)"
+                        break
+             except:
+                pass
+
+        full_user_prompt = f"{developer_prompt}\n\nUser Input: {final_user_input}"
 
         # Call LLM
         if hasattr(self.llm, 'generate_response_real'):
@@ -266,17 +323,20 @@ IMPORTANT:
 
     def _build_developer_prompt(self, chapter_data: Dict, level_data: Dict, state: Dict, history_text: str = "") -> str:
         return f"""
-Current Context:
+=== STATIC BACKGROUND SETTING (DO NOT REPEAT IF STORY HAS MOVED ON) ===
 Chapter {chapter_data.get('chapter_id')}: {chapter_data.get('title')}
 Level {level_data.get('level_id')}: {level_data.get('title')}
-Goal: {level_data.get('goal')}
+Initial Goal: {level_data.get('goal')}
+Initial Scene Description: {chapter_data.get('narrative_source', '')}
 
+=== CURRENT STORY STATUS ===
 {history_text}
 
-Level Scene Context:
-{chapter_data.get('narrative_source', '')}
-
-Current State:
+=== CURRENT STATE ===
 Inventory: {state.get('inventory')}
 Flags: {state.get('flags')}
+
+INSTRUCTION: 
+Based on the 'CURRENT STORY STATUS' and the 'User Input', generate the NEXT turn. 
+If the user's action deviates from the 'Initial Scene Description', FOLLOW THE USER'S ACTION, not the static description.
 """
