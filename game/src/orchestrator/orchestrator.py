@@ -122,13 +122,64 @@ class GameOrchestrator:
         
         return response
 
+    def get_linear_history(self) -> List[GameNode]:
+        """
+        Traverses back from current_node_id to root to build the linear history 
+        of the current timeline.
+        """
+        history = []
+        curr = self.current_node_id
+        while curr:
+            node = self.nodes.get(curr)
+            if not node:
+                break
+            history.append(node)
+            curr = node.parent_id
+        return list(reversed(history))
+
+    def export_session_json(self) -> Dict[str, Any]:
+        """
+        Exports the current linear timeline as a JSON-friendly structure.
+        """
+        history_nodes = self.get_linear_history()
+        export_data = {
+            "session_id": "current",
+            "timeline": []
+        }
+        
+        for node in history_nodes:
+            export_data["timeline"].append({
+                "node_id": node.node_id,
+                "chapter_id": node.chapter_id,
+                "level_id": node.level_id,
+                "user_input": node.user_input,
+                "scene_title": node.response.get("ui", {}).get("scene_title", "Unknown"),
+                "narration": node.response.get("ui", {}).get("narration_markdown", ""),
+                "choices_offered": [c["label"] for c in node.response.get("ui", {}).get("choices", [])]
+            })
+            
+        return export_data
+
     def _generate_turn(self, chapter_id: int, level_id: int, state: Dict, user_input: str) -> Dict[str, Any]:
         # Load Context
         chapter_data = self.loader.load_chapter(chapter_id)
         level_data = self.loader.get_level(chapter_id, level_id)
         
+        # Build History Context (Last 5 turns)
+        history_nodes = self.get_linear_history()
+        recent_history = history_nodes[-5:] if history_nodes else []
+        
+        history_text = "Recent History:\n"
+        for node in recent_history:
+            scene_title = node.response.get("ui", {}).get("scene_title", "Unknown")
+            summary = node.user_input
+            if summary.startswith("User Choice ID"):
+                 # Clean up summary for prompt
+                 summary = f"User chose: {summary}" 
+            history_text += f"- [{scene_title}] {summary}\n"
+        
         system_prompt = self._build_system_prompt()
-        developer_prompt = self._build_developer_prompt(chapter_data, level_data, state)
+        developer_prompt = self._build_developer_prompt(chapter_data, level_data, state, history_text)
         full_user_prompt = f"{developer_prompt}\n\nUser Input: {user_input}"
 
         # Call LLM
@@ -213,12 +264,14 @@ IMPORTANT:
 - If the user provides 'Additional Context', treat it as a direct Voice Command or sudden physical action.
 """
 
-    def _build_developer_prompt(self, chapter_data: Dict, level_data: Dict, state: Dict) -> str:
+    def _build_developer_prompt(self, chapter_data: Dict, level_data: Dict, state: Dict, history_text: str = "") -> str:
         return f"""
 Current Context:
 Chapter {chapter_data.get('chapter_id')}: {chapter_data.get('title')}
 Level {level_data.get('level_id')}: {level_data.get('title')}
 Goal: {level_data.get('goal')}
+
+{history_text}
 
 Level Scene Context:
 {chapter_data.get('narrative_source', '')}

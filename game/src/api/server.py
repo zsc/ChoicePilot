@@ -55,6 +55,13 @@ def create_session(request: CreateSessionRequest):
 def get_tree(session_id: str):
     return orchestrator.get_tree_data()
 
+@app.get("/v1/sessions/{session_id}/export")
+def export_session(session_id: str):
+    try:
+        return orchestrator.export_session_json()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @app.post("/v1/sessions/{session_id}/switch")
 def switch_node(session_id: str, request: SwitchNodeRequest):
     try:

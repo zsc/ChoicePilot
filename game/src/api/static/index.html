@@ -41,7 +41,12 @@
 
     <!-- Left Sidebar: Tree -->
     <div class="w-80 bg-slate-900 border-r border-slate-700 flex flex-col p-4 overflow-y-auto shrink-0">
-        <h2 class="text-xs font-bold text-slate-500 uppercase tracking-widest mb-4">Probability Tree</h2>
+        <div class="flex justify-between items-center mb-4">
+            <h2 class="text-xs font-bold text-slate-500 uppercase tracking-widest">Probability Tree</h2>
+            <button onclick="exportJson()" class="text-xs text-blue-400 hover:text-blue-300 border border-blue-900 px-2 py-1 rounded bg-blue-900/20">
+                EXPORT JSON
+            </button>
+        </div>
         <div id="event-tree" class="text-sm">
             <!-- Tree Injected Here -->
         </div>
@@ -195,6 +200,24 @@
                 alert("切换节点失败：" + e);
             } finally {
                 setLoading(false);
+            }
+        }
+
+        async function exportJson() {
+            try {
+                const res = await fetch(`/v1/sessions/${sessionId}/export`);
+                const data = await res.json();
+                
+                // Create download link
+                const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(data, null, 2));
+                const downloadAnchorNode = document.createElement('a');
+                downloadAnchorNode.setAttribute("href", dataStr);
+                downloadAnchorNode.setAttribute("download", "session_export.json");
+                document.body.appendChild(downloadAnchorNode);
+                downloadAnchorNode.click();
+                downloadAnchorNode.remove();
+            } catch(e) {
+                alert("导出失败：" + e);
             }
         }
 
