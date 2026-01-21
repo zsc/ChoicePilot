@@ -26,20 +26,20 @@
     <div class="w-full max-w-2xl px-4">
         <header class="mb-8 text-center">
             <h1 class="text-3xl font-bold text-blue-400 tracking-wider">CHOICE PILOT</h1>
-            <p class="text-slate-500 text-sm">Interactive Drive Narrative</p>
+            <p class="text-slate-500 text-sm">互动驾驶叙事</p>
         </header>
 
         <!-- Scene Image -->
         <div id="image-container" class="w-full h-64 bg-slate-800 rounded-lg mb-6 overflow-hidden cyber-border flex items-center justify-center relative">
-            <span class="text-slate-600">Waiting for visual uplink...</span>
+            <span class="text-slate-600">等待视觉信号接入...</span>
             <img id="scene-image" class="absolute inset-0 w-full h-full object-cover hidden" />
         </div>
 
         <!-- Narration -->
         <div class="bg-slate-800/50 p-6 rounded-lg mb-6 border border-slate-700">
-            <h2 id="scene-title" class="text-xl font-semibold text-blue-300 mb-4">Connecting...</h2>
+            <h2 id="scene-title" class="text-xl font-semibold text-blue-300 mb-4">连接中...</h2>
             <div id="narration" class="prose prose-invert max-w-none text-slate-300">
-                Initializing system link...
+                正在初始化系统连接...
             </div>
         </div>
 
@@ -51,7 +51,7 @@
         <!-- Loading -->
         <div id="loading" class="hidden mt-6 flex justify-center items-center space-x-3">
             <div class="loading-spinner"></div>
-            <span class="text-blue-400 animate-pulse">Computing Outcome...</span>
+            <span class="text-blue-400 animate-pulse">计算结果中...</span>
         </div>
     </div>
 
@@ -70,7 +70,7 @@
                 sessionId = data.session_id;
                 renderTurn(data.initial_turn);
             } catch (e) {
-                document.getElementById('narration').innerText = "Failed to connect to server: " + e;
+                document.getElementById('narration').innerText = "无法连接到服务器：" + e;
             } finally {
                 setLoading(false);
             }
@@ -88,7 +88,7 @@
                 const data = await res.json();
                 renderTurn(data);
             } catch (e) {
-                alert("Communication breakdown: " + e);
+                alert("通信中断：" + e);
             } finally {
                 setLoading(false);
             }
